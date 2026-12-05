@@ -1,7 +1,15 @@
 import axios from 'axios'
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_URL?.trim() || 'http://localhost:5000/api'
+function normalizeApiBaseUrl(rawUrl) {
+  const configured = rawUrl?.trim()
+  if (!configured) return ''
+  const withoutTrailingSlash = configured.replace(/\/+$/, '')
+  return withoutTrailingSlash.endsWith('/api')
+    ? withoutTrailingSlash
+    : `${withoutTrailingSlash}/api`
+}
+
+const API_BASE_URL = normalizeApiBaseUrl(import.meta.env.VITE_API_URL)
 
 const TOKEN_STORAGE_KEY = 'webscraper_token'
 const USER_STORAGE_KEY = 'webscraper_user'
@@ -52,10 +60,15 @@ const api = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 20000,
+  timeout: 60000,
 })
 
 api.interceptors.request.use((config) => {
+  if (!API_BASE_URL) {
+    return Promise.reject(
+      new Error('VITE_API_URL is not configured in .env.'),
+    )
+  }
   const token = getStoredToken()
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
@@ -77,8 +90,11 @@ export function extractErrorMessage(error, fallbackMessage) {
   if (error.response?.data?.message) {
     return error.response.data.message
   }
+  if (error.code === 'ECONNABORTED') {
+    return `Request timed out reaching ${API_BASE_URL || 'the backend API'}. If the Render service is waking up, retry in a moment.`
+  }
   if (error.code === 'ERR_NETWORK') {
-    return 'Cannot reach the API server. Verify the backend is running on port 5000.'
+    return `Cannot reach the API server at ${API_BASE_URL || 'the configured VITE_API_URL'}. If the Render service is waking up, wait a few seconds and retry.`
   }
   return error.message || fallbackMessage
 }
